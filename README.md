@@ -10,6 +10,20 @@ Start the [local API](#optional-local-api) and open [Paper Finder](http://127.0.
 
 Each page shows up to ten papers. Offline search matches literal text in the title, venue or DOI and ignores case. RIS includes the title, DOI, URL, publication type and any known year and venue. The current Crossref query omits authors, so refresh the record by DOI before citing it.
 
+## Docker demo
+
+Run these commands from the checkout with Docker running. The smoke test uses a disposable container and a random loopback port.
+
+```sh
+docker build -t paper-finder:local .
+python smoke.py paper-finder:local
+docker run --rm --read-only --cap-drop=ALL -p 127.0.0.1:8000:8000 -v papers-library:/library paper-finder:local
+```
+
+Open [the app](http://127.0.0.1:8000/). The named volume keeps the SQLite library between runs. It is independent of the host CLI database. Set `PAPER_DB` to change the native API database location. Stop the demo with Ctrl+C.
+
+[Health](http://127.0.0.1:8000/healthz) checks that the app responds. [Metrics](http://127.0.0.1:8000/metrics) exposes Prometheus counters for HTTP status groups and cumulative seconds until response headers. Both probes are excluded. Counters reset on restart and contain no paths, request bodies or user identifiers. The health check does not test external dependencies.
+
 ## Quick start
 
 Use Python 3.12. The CLI needs only the standard library. From a terminal, run
