@@ -57,6 +57,12 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         saved = await self.client.get("/papers")
         self.assertEqual(saved.json(), {"total_saved": 0, "papers": []})
 
+    async def test_library_home(self):
+        home = await self.client.get("/")
+        self.assertEqual(home.status_code, 200)
+        self.assertIn("Search Crossref", home.text)
+        self.assertIn("Export page", home.text)
+
     async def test_docs(self):
         schema = await self.client.get("/openapi.json")
         self.assertEqual(set(schema.json()["paths"]), {"/search", "/papers", "/papers.ris"})

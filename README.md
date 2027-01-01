@@ -2,6 +2,14 @@
 
 Search journal and conference paper titles through [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) and keep a personal SQLite library. Use the Python command line for quick searches or the optional FastAPI app to get the same records as JSON.
 
+![Filtered library with ten saved papers](preview.png)
+
+## Browser walkthrough
+
+Start the [local API](#optional-local-api) and open [Paper Finder](http://127.0.0.1:8000/). Search for `hyperparameter optimization` twice. With unchanged results, the saved count stays the same because the normalized DOI is the primary key. Choose **Saved papers**, enter a year and select **Filter**, then **Export page · RIS**. Import the file in a reference manager and check the DOI.
+
+Each page shows up to ten papers. Offline search matches literal text in the title, venue or DOI and ignores case. RIS includes the title, DOI, URL, publication type and any known year and venue. The current Crossref query omits authors, so refresh the record by DOI before citing it.
+
 ## Quick start
 
 Use Python 3.12. The CLI needs only the standard library. From a terminal, run
@@ -40,6 +48,8 @@ Live rankings can change. The DOI links to the publication page. Paper Finder st
 - Searches send your title terms to Crossref. Results follow Crossref's relevance order. Records with no usable DOI are skipped, and repeated searches update existing records by normalized DOI.
 - The default limit is 5, with a range of 1 to 50. Offline results are sorted newest first. SQLite applies the inclusive year cutoff before the limit. Undated papers appear only when no cutoff is set. The total counts every saved paper.
 - If Crossref is unavailable, try `--saved`. A failed request leaves previously saved records intact.
+
+To export up to 20 matches without contacting Crossref, run `python papers.py --saved --query optimization --limit 20 --ris reading.ris`. Choose a new filename each time. The HTTP equivalents are `GET /papers?q=optimization&limit=20&offset=0` and `GET /papers.ris` with the same parameters.
 
 ## Optional local API
 

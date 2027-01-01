@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paper Finder · Research library</title>
+<style>
+:root{color:#173831;background:#f7f6ef;font:16px/1.5 system-ui,sans-serif;--ink:#154c40;--line:#d5d9cc}
+*{box-sizing:border-box}
+body{margin:auto;width:min(100% - 36px,1000px);padding-bottom:60px}
+header,nav,form,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{justify-content:space-between}
+header{padding:24px 0;border-bottom:1px solid var(--line)}
+b{font: bold 24px Georgia}b span{display:inline-block;color:#cb542d;transform:rotate(-10deg);margin-right:8px}
+h1,h2{font:normal clamp(38px,6vw,64px)/1.1 Georgia;margin:42px 0 24px;letter-spacing:-.035em}
+h2{font-size:25px;letter-spacing:-.015em;margin:2px 0 6px}
+nav{border-bottom:1px solid var(--line);margin:12px 0 24px}
+button,input,.action{font:inherit;padding:12px 18px;border-radius:6px;border:1px solid var(--line)}
+input{min-width:0;flex:1 1 240px;background:white;color:inherit}
+#year{flex:0 1 135px}
+button,.action{cursor:pointer;background:var(--ink);color:white;text-decoration:none}
+button:hover,.action:hover{background:#226c5a}
+nav button,nav button:hover{background:none;color:inherit;border:0;border-radius:0;padding:10px 4px;border-bottom:3px solid transparent}
+nav button[aria-pressed=true]{border-color:#ca532b;font-weight:700}
+:disabled{opacity:.5;cursor:default}
+small,#notice,article p{color:#52665f}
+#notice{margin:20px 0}
+article{padding:22px 0;border-top:1px solid var(--line);display:grid;gap:4px 20px;grid-template-columns:60px 1fr;overflow-wrap:anywhere}
+article p{margin:0}
+article strong{color:#a33c1d;padding-top:5px}
+a{color:var(--ink);text-underline-offset:4px}
+h2 a{text-decoration:none}h2 a:hover{text-decoration:underline}
+footer{margin-top:14px}
+[hidden]{display:none}
+@media(max-width:540px){form input:first-child{flex-basis:100%}article{grid-template-columns:1fr}button,.action{padding:10px 12px}}
+</style>
+<header><b><span aria-hidden="true">▤</span>Paper Finder</b><a href="/docs">API docs ↗</a></header>
+<main>
+<h1>Research library</h1>
+<nav aria-label="Source"><button id="discover" aria-pressed="true">Search Crossref</button><button id="saved" aria-pressed="false">Saved papers</button></nav>
+<form>
+<input id="query" maxlength="300" aria-label="Search terms" required placeholder="Try hyperparameter optimization">
+<input id="year" type="number" min="1" max="9999" aria-label="Published since" placeholder="Since year" hidden>
+<button id="go">Search &amp; save</button>
+</form>
+<p><small id="hint">Crossref receives your search terms. Up to 10 results are saved locally by DOI.</small></p>
+<p id="notice" role="status">Search a paper title or browse your saved papers.</p>
+<section id="results" aria-label="Papers"></section>
+<footer><button id="prev" hidden>← Previous</button><a id="export" class="action" hidden>Export page · RIS</a><button id="next" hidden>Next →</button></footer>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const form = document.querySelector('form');
+let offline = false, revision = 0, page = 0, filter = {};
+function reset() {
+  el('results').replaceChildren();
+  for (const id of ['export','prev','next']) el(id).hidden = true;
+}
+function mode(local) {
+  revision++;
+  reset();
+  offline = local;
+  form.reset();
+  el('go').disabled = false;
+  el('query').required = !local;
+  el('query').placeholder = local ? 'Title, venue or DOI' : 'Try hyperparameter optimization';
+  el('year').hidden = !local;
+  el('discover').setAttribute('aria-pressed', !local);
+  el('saved').setAttribute('aria-pressed', local);
+  el('go').textContent = local ? 'Filter' : 'Search & save';
+  el('hint').textContent = local ? 'Search offline. Export the current page to your reference manager.' :
+    'Crossref receives your search terms. Up to 10 results are saved locally by DOI.';
+  el('notice').textContent = 'Search a paper title or browse your saved papers.';
+  if (local) run(0, true);
+}
+function show(row) {
+  const article = document.createElement('article');
+  const year = document.createElement('strong');
+  year.textContent = row.year || 'n.d.';
+  const info = document.createElement('div');
+  const title = document.createElement('h2');
+  const link = document.createElement('a');
+  link.href = row.url;
+  link.target = '_blank';
+  link.rel = 'noreferrer';
+  link.textContent = row.title + ' ↗';
+  title.append(link);
+  const detail = document.createElement('p');
+  detail.textContent = row.venue + ' · ' + row.doi;
+  info.append(title, detail);
+  article.append(year,info);
+  el('results').append(article);
+}
+async function run(offset, fresh) {
+  const request = ++revision;
+  const q = el('query').value.trim();
+  if (!offline && !q) { el('query').focus(); return; }
+  if (fresh) filter = {q, ...(el('year').value ? {since:el('year').value} : {})};
+  const params = new URLSearchParams({...filter, offset, limit:11});
+  reset();
+  el('go').disabled = true;
+  el('notice').textContent = offline ? 'Reading library…' : 'Searching Crossref…';
+  try {
+    const response = offline ? await fetch('/papers?' + params) :
+      await fetch('/search', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic:q,limit:10})});
+    const data = await response.json();
+    if (request !== revision) return;
+    if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Check your search terms.');
+    const rows = data.papers.slice(0,10);
+    page = offset;
+    window.scrollTo(0, 0);
+    el('notice').textContent = (rows.length ? (offset+1) + '–' + (offset+rows.length) + ' shown' : 'No matches') +
+      ' · ' + data.total_saved + ' saved in total';
+    rows.forEach(show);
+    if (offline) {
+      params.set('limit',10);
+      el('export').href = '/papers.ris?' + params;
+      el('export').hidden = !rows.length;
+      el('prev').hidden = !offset;
+      el('next').hidden = data.papers.length <= 10;
+    }
+  } catch (error) {
+    if (request === revision) el('notice').textContent = error.message + ' Try again or check Saved papers.';
+  } finally { if (request === revision) el('go').disabled = false; }
+}
+el('discover').onclick = () => mode(false);
+el('saved').onclick = () => mode(true);
+el('prev').onclick = () => run(page-10, false);
+el('next').onclick = () => run(page+10, false);
+form.onsubmit = event => { event.preventDefault(); run(0, true); };
+</script>
+</html>

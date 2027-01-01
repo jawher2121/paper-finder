@@ -5,6 +5,9 @@ import os
 import sqlite3
 
 from fastapi import FastAPI, HTTPException, Query, Response
+from operations import instrument
+from pathlib import Path
+from fastapi.responses import FileResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -33,6 +36,7 @@ class Results(BaseModel):
 
 def create_app(db_path=DEFAULT_DB):
     app = FastAPI(title="Paper Finder", version="1.0.0")
+    instrument(app)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "test", "testserver"])
 
     async def collect(**options):
@@ -47,6 +51,10 @@ def create_app(db_path=DEFAULT_DB):
             total_saved=total,
             papers=[PaperResult(**paper._asdict(), url=paper.url) for paper in papers],
         )
+
+    @app.get("/", include_in_schema=False)
+    def home():
+        return FileResponse(Path(__file__).with_name("index.html"))
 
     @app.post("/search")
     async def search(request: SearchRequest) -> Results:
