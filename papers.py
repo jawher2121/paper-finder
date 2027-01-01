@@ -84,7 +84,8 @@ def parse_paper(item):
     )
 
 
-def library(db, papers, limit, since=None):
+def library(db, papers, limit, since=None, query="", offset=0):
+    db.create_function("fold", 1, lambda text: (text or "").casefold())
     with db:
         db.execute("""CREATE TABLE IF NOT EXISTS papers (
             doi TEXT PRIMARY KEY, title TEXT, year INTEGER, venue TEXT, kind TEXT
@@ -96,19 +97,38 @@ def library(db, papers, limit, since=None):
     total = db.execute("SELECT COUNT(*) FROM papers").fetchone()[0]
     saved = db.execute("""
         SELECT doi, title, year, venue, kind FROM papers
-        WHERE :since IS NULL OR year >= :since
+        WHERE (:since IS NULL OR year >= :since)
+          AND (:q = '' OR instr(fold(title), :q) OR instr(fold(venue), :q)
+               OR instr(fold(doi), :q))
         ORDER BY year DESC, title, doi
-        LIMIT :limit
-    """, {"since": since, "limit": limit}).fetchall()
+        LIMIT :limit OFFSET :offset
+    """, {"since": since, "limit": limit, "q": query.strip().casefold(),
+          "offset": offset}).fetchall()
     return total, [Paper(*row) for row in saved]
 
 
-def find_papers(db_path, topic=None, limit=5, since=None):
+def find_papers(db_path, topic=None, limit=5, since=None, query="", offset=0):
     """Search and save in relevance order, or read the library newest first."""
     results = search(topic.strip(), limit) if topic is not None else []
     with closing(sqlite3.connect(db_path)) as db:
-        total, saved = library(db, results, limit, since)
+        total, saved = library(db, results, limit, since, query, offset)
     return total, saved if topic is None else results
+
+
+def ris(rows):
+    """Produce UTF-8 RIS metadata without allowing extra tags inside values."""
+    lines = []
+    for paper in rows:
+        journal = paper.kind == "journal-article"
+        kind = {"journal-article": "JOUR", "proceedings-article": "CPAPER"}.get(paper.kind, "GEN")
+        fields = [("TY", kind), ("TI", paper.title), ("PY", paper.year),
+                  ("JO" if journal else "T2", paper.venue if paper.venue != "Unknown venue" else None),
+                  ("DO", paper.doi), ("UR", paper.url)]
+        for tag, value in fields:
+            if value:
+                lines.append(f"{tag}  - " + " ".join(str(value).split()))
+        lines.extend(["ER  -", ""])
+    return "\r\n".join(lines)
 
 
 def main():
@@ -120,7 +140,11 @@ def main():
     parser.add_argument("--since", type=int, default=None, metavar="YEAR",
                         help="with --saved, show papers published in or after YEAR")
     parser.add_argument("--db", type=Path, default=DEFAULT_DB, help="SQLite library path")
+    parser.add_argument("--query", help="with --saved, match literal title, venue or DOI text")
+    parser.add_argument("--ris", type=Path, help="write shown records to a new RIS file")
     args = parser.parse_args()
+    if args.query is not None and not args.saved:
+        parser.error("--query requires --saved")
     if args.since is not None and not args.saved:
         parser.error("--since requires --saved")
     if args.since is not None and not 1 <= args.since <= 9999:
@@ -129,13 +153,19 @@ def main():
         parser.error("Use a nonempty topic or --saved, and a limit from 1 to 50.")
 
     try:
-        total, rows = find_papers(args.db, args.topic, args.limit, args.since)
+        total, rows = find_papers(args.db, args.topic, args.limit, args.since, args.query or "")
     except SearchError as error:
         sys.exit(f"{error} Try again later or use --saved.")
     except sqlite3.Error as error:
         sys.exit(f"Library error at {args.db}: {error}")
 
     noun = "paper" if total == 1 else "papers"
+    if args.ris and rows:
+        try:
+            with args.ris.open("x", encoding="utf-8", newline="") as target:
+                target.write(ris(rows))
+        except OSError as exc:
+            sys.exit(f"Export failed: {exc}")
     print(f"{len(rows)} shown | {total} unique {noun} in your library")
     for index, paper in enumerate(rows, 1):
         print(f"\n{index}. {paper.title} ({paper.year or 'year unknown'})")
@@ -145,6 +175,8 @@ def main():
             print("No matches. Try fewer title words.")
         elif total == 0:
             print("Library empty. Search for a topic first.")
+        elif args.query:
+            print("No matches in the saved library. Try a broader filter.")
         else:
             print(f"No saved papers published in or after {args.since}. Try an earlier year.")
 

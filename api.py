@@ -1,12 +1,14 @@
 """Local HTTP interface to the Paper Finder library."""
 
 import asyncio
+import os
 import sqlite3
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Response
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 
-from papers import DEFAULT_DB, SearchError, find_papers
+from papers import DEFAULT_DB, SearchError, find_papers, ris
 
 
 class SearchRequest(BaseModel):
@@ -31,6 +33,7 @@ class Results(BaseModel):
 
 def create_app(db_path=DEFAULT_DB):
     app = FastAPI(title="Paper Finder", version="1.0.0")
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "test", "testserver"])
 
     async def collect(**options):
         # Crossref and SQLite are blocking. Open and close SQLite in the same thread.
@@ -54,11 +57,25 @@ def create_app(db_path=DEFAULT_DB):
     async def saved(
         limit: int = Query(5, ge=1, le=50),
         since: int | None = Query(None, ge=1, le=9999),
+        q: str = Query("", max_length=300),
+        offset: int = Query(0, ge=0, le=2147483647),
     ) -> Results:
         """Read saved papers newest first. The year cutoff is inclusive."""
-        return await collect(limit=limit, since=since)
+        return await collect(limit=limit, since=since, query=q, offset=offset)
+
+    @app.get("/papers.ris", response_class=Response)
+    async def export(
+        limit: int = Query(5, ge=1, le=50),
+        since: int | None = Query(None, ge=1, le=9999),
+        q: str = Query("", max_length=300),
+        offset: int = Query(0, ge=0, le=2147483647),
+    ):
+        """Export one page of filtered library metadata."""
+        page = await collect(limit=limit, since=since, query=q, offset=offset)
+        return Response(ris(page.papers), media_type="application/x-research-info-systems",
+                        headers={"Content-Disposition": 'attachment; filename="papers.ris"'})
 
     return app
 
 
-app = create_app()
+app = create_app(os.environ.get("PAPER_DB", DEFAULT_DB))

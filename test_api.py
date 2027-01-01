@@ -59,5 +59,20 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_docs(self):
         schema = await self.client.get("/openapi.json")
-        self.assertEqual(set(schema.json()["paths"]), {"/search", "/papers"})
+        self.assertEqual(set(schema.json()["paths"]), {"/search", "/papers", "/papers.ris"})
         self.assertEqual((await self.client.get("/docs")).status_code, 200)
+
+    @patch("papers.urlopen")
+    async def test_export_matches_filtered_page(self, request):
+        items = [{"DOI": f"10.1/{i}", "title": [f"Étude 100% {i}"]} for i in range(3)]
+        request.return_value = io.BytesIO(json.dumps({"message": {"items": items}}).encode())
+        await self.client.post("/search", json={"topic": "data"})
+        params = {"q": "étude 100%", "offset": 1, "limit": 1}
+        row = (await self.client.get("/papers", params=params)).json()["papers"][0]
+        self.assertEqual(row["doi"], "10.1/1")
+        exported = await self.client.get("/papers.ris", params=params)
+        self.assertIn("DO  - 10.1/1", exported.text)
+        self.assertEqual(exported.text.count("ER  -"), 1)
+        self.assertEqual((await self.client.get("/papers?q=_")).json()["papers"], [])
+        self.assertEqual((await self.client.get("/papers?offset=-1")).status_code, 422)
+        request.assert_called_once()
